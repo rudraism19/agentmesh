@@ -3,8 +3,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 URL = os.getenv("DATABASE_URL", "sqlite:///./agentmesh.db")
-engine = create_engine(URL, connect_args={"check_same_thread": False} if URL.startswith("sqlite") else {})
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+connect_args = {"check_same_thread": False, "timeout": 30} if URL.startswith("sqlite") else {}
+engine = create_engine(URL, connect_args=connect_args, pool_pre_ping=True)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 class Base(DeclarativeBase):
     pass
