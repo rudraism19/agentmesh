@@ -1,15 +1,17 @@
+import os
+import uuid
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .database import Base, engine, get_db
 from .models import Agent, Task, Assignment, Event, Review, ReputationEvent
 from .schemas import TaskCreate, ReviewCreate
-from .logic import seed, agent_dict, task_dict, discover, execute_task, run_attack, event
-import uuid
+from .logic import seed, agent_dict, task_dict, discover, execute_task, run_attack, event, review_rejection_reason
 
 Base.metadata.create_all(bind=engine)
-app = FastAPI(title="AgentMesh API", version="0.1.0", description="Trust infrastructure for autonomous AI agents")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app = FastAPI(title="AgentMesh API", version="0.2.0", description="Trust infrastructure for autonomous AI agents")
+origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if x.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 @app.on_event("startup")
 def startup():
@@ -20,7 +22,7 @@ def startup():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "agentmesh-api"}
+    return {"status": "ok", "service": "agentmesh-api", "version": app.version}
 
 @app.get("/api/agents")
 def list_agents(db: Session = Depends(get_db)):
@@ -35,7 +37,8 @@ def get_agent(agent_id: str, db: Session = Depends(get_db)):
 @app.post("/api/agents/discover")
 def discover_agents(payload: dict, db: Session = Depends(get_db)):
     required = payload.get("required_capabilities", [])
-    if not required: raise HTTPException(400, "required_capabilities is required")
+    if not isinstance(required, list) or not required or not all(isinstance(x, str) and x.strip() for x in required):
+        raise HTTPException(400, "required_capabilities must be a non-empty list of strings")
     return {"required_capabilities": required, "agents": [agent_dict(a) for a in discover(db, required)]}
 
 @app.post("/api/tasks")
@@ -67,38 +70,31 @@ def pause(task_id: str, db: Session = Depends(get_db)):
     t = db.get(Task, task_id)
     if not t: raise HTTPException(404, "Task not found")
     if t.status != "running": raise HTTPException(409, "Only running tasks can be paused")
-    t.status = "paused"; db.commit(); event(db, "control", "Task paused by operator", details={"task_id": task_id})
+    t.status = "paused"; db.commit(); event(db, "control", "Task pause requested", details={"task_id": task_id})
     return task_dict(t, db)
 
 @app.post("/api/tasks/{task_id}/resume")
 def resume(task_id: str, db: Session = Depends(get_db)):
-    t = db.get(Task, task_id)
-    if not t: raise HTTPException(404, "Task not found")
-    if t.status != "paused": raise HTTPException(409, "Only paused tasks can be resumed")
-    t.status = "running"; db.commit(); event(db, "control", "Task resumed by operator", details={"task_id": task_id})
-    return task_dict(t, db)
+    if not (task := db.get(Task, task_id)): raise HTTPException(404, "Task not found")
+    if task.status != "paused": raise HTTPException(409, "Only paused tasks can be resumed")
+    task.status = "pending"; db.commit(); event(db, "control", "Task resumed; execute endpoint must be called again", details={"task_id": task_id})
+    return task_dict(task, db)
 
 @app.post("/api/tasks/{task_id}/cancel")
 def cancel(task_id: str, db: Session = Depends(get_db)):
-    t = db.get(Task, task_id)
-    if not t: raise HTTPException(404, "Task not found")
-    if t.status in ("completed", "cancelled"): raise HTTPException(409, "Task is already terminal")
-    t.status = "cancelled"; db.commit(); event(db, "control", "Task cancelled by operator", details={"task_id": task_id})
-    return task_dict(t, db)
+    if not (task := db.get(Task, task_id)): raise HTTPException(404, "Task not found")
+    if task.status in ("completed", "cancelled", "failed"): raise HTTPException(409, "Task is already terminal")
+    task.status = "cancelled"; db.commit(); event(db, "control", "Task cancellation requested", details={"task_id": task_id})
+    return task_dict(task, db)
 
 @app.post("/api/reviews")
 def create_review(body: ReviewCreate, db: Session = Depends(get_db)):
-    task = db.get(Task, body.task_id)
-    reviewer, target = db.get(Agent, body.reviewer_id), db.get(Agent, body.target_id)
-    if not task or not reviewer or not target: raise HTTPException(404, "Task or agent not found")
-    if task.status != "completed": raise HTTPException(409, "Reviews require a completed task")
-    if reviewer.id == target.id: raise HTTPException(400, "Self-reviews are prohibited")
-    participated = db.query(Assignment).filter_by(task_id=task.id, agent_id=reviewer.id, state="completed").first()
-    target_participated = db.query(Assignment).filter_by(task_id=task.id, agent_id=target.id, state="completed").first()
-    if not participated or not target_participated: raise HTTPException(403, "Both agents must have participated in this completed task")
-    if db.query(Review).filter_by(task_id=task.id, reviewer_id=reviewer.id, target_id=target.id).first(): raise HTTPException(409, "Duplicate review")
-    db.add(Review(task_id=task.id, reviewer_id=reviewer.id, target_id=target.id, rating=body.rating)); db.commit()
-    event(db, "review", "Eligible task review recorded", details={"task_id": task.id, "reviewer": reviewer.id, "target": target.id})
+    reason = review_rejection_reason(db, body.task_id, body.reviewer_id, body.target_id)
+    if reason:
+        message, status = reason
+        raise HTTPException(status, message)
+    db.add(Review(task_id=body.task_id, reviewer_id=body.reviewer_id, target_id=body.target_id, rating=body.rating)); db.commit()
+    event(db, "review", "Eligible task review recorded", details={"task_id": body.task_id, "reviewer": body.reviewer_id, "target": body.target_id})
     return {"accepted": True, "message": "Verified review recorded"}
 
 @app.get("/api/reputation/leaderboard")
