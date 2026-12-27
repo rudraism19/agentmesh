@@ -1,7 +1,7 @@
 # AgentMesh architecture
 
 ## Request flow
-React dashboard -> FastAPI routes -> SQLAlchemy/SQLite -> agent discovery -> specialist workflow -> deterministic validator -> reputation events and audit events.
+React dashboard -> FastAPI routes -> SQLAlchemy/SQLite -> capability discovery -> specialist workflow -> shared deterministic validator -> reputation and audit events.
 
 ## Agent roles
 - Sentinel: extracts suspicious authentication findings from synthetic telemetry.
@@ -9,13 +9,19 @@ React dashboard -> FastAPI routes -> SQLAlchemy/SQLite -> agent discovery -> spe
 - Veritas: independently checks evidence presence, allowed severity values, and report structure.
 
 ## Identity
-Each seeded demo agent receives an Ed25519 keypair on first startup. The private key is written to a local ignored `backend/keys/` directory. During a task, the backend signs a fresh task-scoped challenge and verifies it against the registered public key. This is a local demonstration of key possession, not a network authentication protocol.
+Each seeded demo agent receives an Ed25519 keypair. The private key is stored under `AGENTMESH_KEY_DIR` (default: `backend/keys`). On startup, the service checks that the local private key matches the registered public key; missing or invalid key material is regenerated and the public key is updated. This is local key-possession verification, not a network authentication protocol.
 
 ## Discovery
-The discovery service filters active agents by required capability overlap and required permissions, ranks eligible agents, then selects a set that covers all requested capabilities. The demo task requests three distinct specialist capabilities and therefore selects all three seeded agents.
+The discovery service filters active agents by required capability overlap and required permissions, ranks eligible agents, then selects a set that covers all requested capabilities.
 
 ## Trust
-Reputation uses a smoothed accepted/failed task count. Only a validated task updates accepted counts. Review creation requires a completed task, both agents' participation, no self-review, and no duplicate reviewer-target-task tuple.
+Reputation uses a smoothed accepted/failed task count. Only a validated task updates accepted counts. Review creation requires a completed task, both agents' participation, no self-review, and no duplicate reviewer-target-task tuple. The same review eligibility function is called by the API and fake-review simulation.
+
+## Execution controls
+Execution is synchronous and checks pause/cancel state between specialist contributions. A paused task can be resumed to pending and then executed again from the beginning. This is a demo control mechanism, not durable job orchestration.
+
+## Deployment
+Render Blueprint config mounts persistent storage at `/var/data` for the SQLite database and demo keys. Set `CORS_ORIGINS` to the deployed frontend origin. On Vercel, deploy from the `frontend` root and set `VITE_API_URL` to the backend URL.
 
 ## Limitations
-The current workflow is deterministic and synchronous. It does not yet stream agent events over WebSockets, call a hosted LLM, provide owner login, or offer reliable mid-execution pause/resume. The pause/resume/cancel endpoints are state controls, not a production job scheduler. SQLite and local key files are intended for local judging only.
+Agent responses are deterministic simulations, not independent hosted LLM agents. The project does not yet provide owner authentication, WebSocket streaming, production job queues, database migrations, KMS/HSM integration, or tamper-evident audit storage.
