@@ -5,6 +5,17 @@ services:
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.2
+      - key: DATABASE_URL
+        value: sqlite:////var/data/agentmesh.db
+      - key: AGENTMESH_KEY_DIR
+        value: /var/data/keys
+      - key: CORS_ORIGINS
+        sync: false
+    disk:
+      name: agentmesh-data
+      mountPath: /var/data
+      sizeGB: 1
