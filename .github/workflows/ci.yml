@@ -6,9 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+# Avoid wasting runner minutes on superseded commits in the same branch or PR.
+concurrency:
+  group: agentmesh-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
@@ -24,6 +30,7 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
