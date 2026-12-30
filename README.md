@@ -21,7 +21,7 @@ AgentMesh is a hackathon MVP demonstrating capability-based agent discovery, Ed2
 ```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate
+# Windows: .venv\\Scripts\\activate
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
@@ -51,6 +51,13 @@ The included `render.yaml` provisions a persistent disk for SQLite and signing k
 - Set Build Command to `npm run build` and Output Directory to `dist`.
 - Add environment variable `VITE_API_URL` with the deployed Render API base URL, without a trailing slash.
 - Redeploy after setting the variable.
+
+### Verify the deployment
+After both services finish deploying:
+
+1. Open `https://<your-render-service>.onrender.com/health`. The API should return JSON with `"status": "ok"` and `"service": "agentmesh-api"`.
+2. Open the deployed Vercel URL and confirm the dashboard loads.
+3. If API requests fail in the browser, check that `CORS_ORIGINS` contains the exact Vercel origin (including `https://`, with no path or trailing slash), then redeploy the backend.
 
 ## Demo workflow
 1. Inspect the three seeded agents.
