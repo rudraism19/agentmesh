@@ -1,5 +1,9 @@
 name: AgentMesh CI
 
+# CI only needs to read repository contents; keep the token least-privileged.
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
