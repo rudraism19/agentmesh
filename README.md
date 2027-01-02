@@ -21,7 +21,8 @@ AgentMesh is a hackathon MVP demonstrating capability-based agent discovery, Ed2
 ```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Windows Command Prompt: .venv\Scripts\activate.bat
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
